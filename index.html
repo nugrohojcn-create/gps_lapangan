@@ -1,0 +1,127 @@
+<<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>GPS Survei Lapangan</title>
+  <style>
+    body { font-family: sans-serif; margin: 16px; background: #f4f6f8; color: #222; }
+    .card { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); margin-bottom: 16px; }
+    input, select, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; font-size: 16px; }
+    button { background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer; }
+    button.sec { background: #2563eb; }
+    button.del { background: #dc2626; margin-top: 12px; }
+    .info { background: #ecfdf5; padding: 10px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
+    th, td { border-bottom: 1px solid #ddd; padding: 8px 4px; text-align: left; }
+  </style>
+</head>
+<body>
+
+  <div class="card">
+    <h2 style="margin-top:0;">Ambil Titik GPS</h2>
+    <input type="text" id="nama" placeholder="Nama / Kode Titik (misal: T01)">
+    <input type="text" id="kelas" placeholder="Kelas / Keterangan (misal: Sagu, Air)">
+    <button onclick="ambilTitik()">📍 Ambil & Simpan Koordinat</button>
+    <div class="info" id="status">Status: Siap mengambil lokasi...</div>
+  </div>
+
+  <div class="card">
+    <h3 style="margin-top:0;">Data Tersimpan (<span id="jumlah">0</span>)</h3>
+    <button class="sec" onclick="unduhCSV()">⬇️ Unduh CSV (Untuk Excel / GEE)</button>
+    <button class="sec" onclick="unduhGeoJSON()">⬇️ Unduh GeoJSON (Untuk QGIS)</button>
+    <table>
+      <thead>
+        <tr><th>Nama</th><th>Kelas</th><th>Lat, Lon</th><th>Akurasi</th></tr>
+      </thead>
+      <tbody id="tabelData"></tbody>
+    </table>
+    <button class="del" onclick="hapusSemua()">🗑️ Hapus Semua Data</button>
+  </div>
+
+<script>
+  let daftarTitik = JSON.parse(localStorage.getItem('gps_titik') || '[]');
+  renderTabel();
+
+  function ambilTitik() {
+    const status = document.getElementById('status');
+    const nama = document.getElementById('nama').value.trim() || `Titik_${daftarTitik.length + 1}`;
+    const kelas = document.getElementById('kelas').value.trim() || '-';
+
+    if (!navigator.geolocation) {
+      status.innerText = "Browser tidak mendukung GPS.";
+      return;
+    }
+
+    status.innerText = "⏳ Mencari sinyal satelit GPS...";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const data = {
+          nama: nama,
+          kelas: kelas,
+          lat: pos.coords.latitude.toFixed(6),
+          lon: pos.coords.longitude.toFixed(6),
+          akurasi: Math.round(pos.coords.accuracy) + " m",
+          waktu: new Date().toLocaleString('id-ID')
+        };
+        daftarTitik.push(data);
+        localStorage.setItem('gps_titik', JSON.stringify(daftarTitik));
+        status.innerHTML = `✅ Tersimpan: <b>${data.lat}, ${data.lon}</b> (Akurasi: ${data.akurasi})`;
+        document.getElementById('nama').value = '';
+        renderTabel();
+      },
+      (err) => {
+        status.innerText = "❌ Gagal: " + err.message + " (Pastikan GPS aktif & izin lokasi diizinkan)";
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
+  function renderTabel() {
+    const tbody = document.getElementById('tabelData');
+    document.getElementById('jumlah').innerText = daftarTitik.length;
+    tbody.innerHTML = daftarTitik.map(t => 
+      `<tr><td>${t.nama}</td><td>${t.kelas}</td><td>${t.lat}, ${t.lon}</td><td>${t.akurasi}</td></tr>`
+    ).join('');
+  }
+
+  function unduhCSV() {
+    if (!daftarTitik.length) return alert("Belum ada data.");
+    let csv = "nama,kelas,latitude,longitude,akurasi,waktu\n";
+    daftarTitik.forEach(t => {
+      csv += `"${t.nama}","${t.kelas}",${t.lat},${t.lon},"${t.akurasi}","${t.waktu}"\n`;
+    });
+    simpanFile(csv, "data_gps.csv", "text/csv");
+  }
+
+  function unduhGeoJSON() {
+    if (!daftarTitik.length) return alert("Belum ada data.");
+    const geojson = {
+      type: "FeatureCollection",
+      features: daftarTitik.map(t => ({
+        type: "Feature",
+        properties: { nama: t.nama, kelas: t.kelas, akurasi: t.akurasi, waktu: t.waktu },
+        geometry: { type: "Point", coordinates: [parseFloat(t.lon), parseFloat(t.lat)] }
+      }))
+    };
+    simpanFile(JSON.stringify(geojson, null, 2), "data_gps.geojson", "application/json");
+  }
+
+  function simpanFile(konten, namaFile, tipe) {
+    const blob = new Blob([konten], { type: tipe });
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = namaFile;
+    a.click();
+  }
+
+  function hapusSemua() {
+    if (confirm("Yakin hapus semua titik tersimpan di HP ini?")) {
+      daftarTitik = [];
+      localStorage.removeItem('gps_titik');
+      renderTabel();
+    }
+  }
+</script>
+</body>
+</html>
