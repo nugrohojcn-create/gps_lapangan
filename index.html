@@ -1,59 +1,124 @@
-<<!DOCTYPE html>
+<!DOCTYPE html>
 <html lang="id">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>GPS Survei Lapangan</title>
+  <title>GPS Survei + Foto & Peta</title>
+  <!-- Leaflet CSS untuk Peta -->
+  <link rel="stylesheet" href="https://unpkg.com" />
   <style>
-    body { font-family: sans-serif; margin: 16px; background: #f4f6f8; color: #222; }
-    .card { background: #fff; padding: 16px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); margin-bottom: 16px; }
-    input, select, button { width: 100%; padding: 12px; margin-top: 8px; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; font-size: 16px; }
+    body { font-family: sans-serif; margin: 12px; background: #f4f6f8; color: #222; }
+    .card { background: #fff; padding: 14px; border-radius: 10px; box-shadow: 0 2px 6px rgba(0,0,0,0.1); margin-bottom: 14px; }
+    #map { height: 260px; width: 100%; border-radius: 8px; margin-bottom: 10px; border: 1px solid #ccc; }
+    input, button { width: 100%; padding: 11px; margin-top: 8px; border-radius: 8px; border: 1px solid #ccc; box-sizing: border-box; font-size: 15px; }
     button { background: #0f766e; color: white; border: none; font-weight: bold; cursor: pointer; }
     button.sec { background: #2563eb; }
     button.del { background: #dc2626; margin-top: 12px; }
-    .info { background: #ecfdf5; padding: 10px; border-radius: 8px; margin-top: 10px; font-size: 14px; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 13px; }
-    th, td { border-bottom: 1px solid #ddd; padding: 8px 4px; text-align: left; }
+    .info { background: #ecfdf5; padding: 10px; border-radius: 8px; margin-top: 8px; font-size: 13px; }
+    #preview { max-width: 100%; max-height: 160px; display: none; margin-top: 8px; border-radius: 8px; border: 1px solid #ddd; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; font-size: 12px; }
+    th, td { border-bottom: 1px solid #ddd; padding: 6px 4px; text-align: left; vertical-align: middle; }
+    td img { width: 48px; height: 48px; object-fit: cover; border-radius: 4px; }
   </style>
 </head>
 <body>
 
   <div class="card">
-    <h2 style="margin-top:0;">Ambil Titik GPS</h2>
+    <h3 style="margin:0 0 8px 0;">Peta & Input Titik GPS</h3>
+    <div id="map"></div>
+    <button class="sec" style="margin-top:0;" onclick="cekPosisi()">🎯 Cek Posisi Saya di Peta</button>
+
     <input type="text" id="nama" placeholder="Nama / Kode Titik (misal: T01)">
-    <input type="text" id="kelas" placeholder="Kelas / Keterangan (misal: Sagu, Air)">
-    <button onclick="ambilTitik()">📍 Ambil & Simpan Koordinat</button>
-    <div class="info" id="status">Status: Siap mengambil lokasi...</div>
+    <input type="text" id="kelas" placeholder="Kelas / Keterangan (misal: Sagu, Kebun)">
+    
+    <label style="display:block; margin-top:10px; font-size:14px; font-weight:bold;">📸 Ambil Foto Lapangan:</label>
+    <input type="file" id="fotoInput" accept="image/*" capture="environment" onchange="prosesFoto(event)">
+    <img id="preview" alt="Preview Foto">
+
+    <button onclick="simpanTitik()">📍 Simpan Titik & Foto</button>
+    <div class="info" id="status">Status: Siap. Klik "Cek Posisi Saya" atau langsung "Simpan Titik".</div>
   </div>
 
   <div class="card">
     <h3 style="margin-top:0;">Data Tersimpan (<span id="jumlah">0</span>)</h3>
-    <button class="sec" onclick="unduhCSV()">⬇️ Unduh CSV (Untuk Excel / GEE)</button>
-    <button class="sec" onclick="unduhGeoJSON()">⬇️ Unduh GeoJSON (Untuk QGIS)</button>
+    <button class="sec" onclick="unduhGeoJSON()">⬇️ Unduh GeoJSON (Bisa dibuka di QGIS)</button>
+    <button class="sec" onclick="unduhCSV()">⬇️ Unduh CSV (Koordinat + Nama File Foto)</button>
     <table>
       <thead>
-        <tr><th>Nama</th><th>Kelas</th><th>Lat, Lon</th><th>Akurasi</th></tr>
+        <tr><th>Foto</th><th>Titik</th><th>Koordinat</th><th>Akurasi</th></tr>
       </thead>
       <tbody id="tabelData"></tbody>
     </table>
     <button class="del" onclick="hapusSemua()">🗑️ Hapus Semua Data</button>
   </div>
 
+<!-- Leaflet JS -->
+<script src="https://unpkg.com"></script>
 <script>
-  let daftarTitik = JSON.parse(localStorage.getItem('gps_titik') || '[]');
-  renderTabel();
+  let daftarTitik = JSON.parse(localStorage.getItem('gps_foto_titik') || '[]');
+  let fotoBase64 = "";
+  let markerSaya = null;
 
-  function ambilTitik() {
+  // Inisialisasi Peta dengan Basemap Google Satellite Hybrid
+  const map = L.map('map').setView([-2.5, 118.0], 5);
+  L.tileLayer('https://google.com{x}&y={y}&z={z}', {
+    maxZoom: 20,
+    attribution: 'Google Satellite'
+  }).addTo(map);
+
+  const layerTitik = L.layerGroup().addTo(map);
+  renderData();
+
+  // Kompres foto agar ringan disimpan di memori browser HP
+  function prosesFoto(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = function(e) {
+      const img = new Image();
+      img.onload = function() {
+        const canvas = document.createElement('canvas');
+        const maxWidth = 600; // Perkecil lebar ke 600px agar hemat memori
+        const scale = maxWidth / img.width;
+        canvas.width = maxWidth;
+        canvas.height = img.height * scale;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        fotoBase64 = canvas.toDataURL('image/jpeg', 0.7);
+        
+        const prev = document.getElementById('preview');
+        prev.src = fotoBase64;
+        prev.style.display = 'block';
+      };
+      img.src = e.target.result;
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function cekPosisi() {
     const status = document.getElementById('status');
-    const nama = document.getElementById('nama').value.trim() || `Titik_${daftarTitik.length + 1}`;
+    status.innerText = "⏳ Mencari posisi GPS...";
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const lat = pos.coords.latitude;
+        const lon = pos.coords.longitude;
+        const acc = Math.round(pos.coords.accuracy);
+        map.setView([lat, lon], 18);
+        if (markerSaya) map.removeLayer(markerSaya);
+        markerSaya = L.circleMarker([lat, lon], { radius: 8, color: '#fff', fillColor: '#2563eb', fillOpacity: 1 }).addTo(map);
+        status.innerHTML = `🎯 Posisi saat ini: <b>${lat.toFixed(6)}, ${lon.toFixed(6)}</b> (Akurasi: ${acc} m)`;
+      },
+      (err) => status.innerText = "❌ Gagal GPS: " + err.message,
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+  }
+
+  function simpanTitik() {
+    const status = document.getElementById('status');
+    const nama = document.getElementById('nama').value.trim() || `T${daftarTitik.length + 1}`;
     const kelas = document.getElementById('kelas').value.trim() || '-';
 
-    if (!navigator.geolocation) {
-      status.innerText = "Browser tidak mendukung GPS.";
-      return;
-    }
-
-    status.innerText = "⏳ Mencari sinyal satelit GPS...";
+    status.innerText = "⏳ Mengunci koordinat GPS...";
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         const data = {
@@ -62,36 +127,47 @@
           lat: pos.coords.latitude.toFixed(6),
           lon: pos.coords.longitude.toFixed(6),
           akurasi: Math.round(pos.coords.accuracy) + " m",
-          waktu: new Date().toLocaleString('id-ID')
+          waktu: new Date().toLocaleString('id-ID'),
+          foto: fotoBase64
         };
         daftarTitik.push(data);
-        localStorage.setItem('gps_titik', JSON.stringify(daftarTitik));
-        status.innerHTML = `✅ Tersimpan: <b>${data.lat}, ${data.lon}</b> (Akurasi: ${data.akurasi})`;
+        try {
+          localStorage.setItem('gps_foto_titik', JSON.stringify(daftarTitik));
+        } catch (e) {
+          alert("Memori browser penuh! Segera unduh data Anda lalu hapus data lama.");
+          daftarTitik.pop();
+          return;
+        }
+
+        map.setView([data.lat, data.lon], 18);
+        status.innerHTML = `✅ Tersimpan: <b>${data.nama}</b> (${data.lat}, ${data.lon})`;
+        
+        // Reset form
         document.getElementById('nama').value = '';
-        renderTabel();
+        document.getElementById('fotoInput').value = '';
+        document.getElementById('preview').style.display = 'none';
+        fotoBase64 = "";
+        renderData();
       },
-      (err) => {
-        status.innerText = "❌ Gagal: " + err.message + " (Pastikan GPS aktif & izin lokasi diizinkan)";
-      },
+      (err) => status.innerText = "❌ Gagal GPS: " + err.message,
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   }
 
-  function renderTabel() {
+  function renderData() {
     const tbody = document.getElementById('tabelData');
     document.getElementById('jumlah').innerText = daftarTitik.length;
-    tbody.innerHTML = daftarTitik.map(t => 
-      `<tr><td>${t.nama}</td><td>${t.kelas}</td><td>${t.lat}, ${t.lon}</td><td>${t.akurasi}</td></tr>`
-    ).join('');
-  }
+    layerTitik.clearLayers();
 
-  function unduhCSV() {
-    if (!daftarTitik.length) return alert("Belum ada data.");
-    let csv = "nama,kelas,latitude,longitude,akurasi,waktu\n";
-    daftarTitik.forEach(t => {
-      csv += `"${t.nama}","${t.kelas}",${t.lat},${t.lon},"${t.akurasi}","${t.waktu}"\n`;
-    });
-    simpanFile(csv, "data_gps.csv", "text/csv");
+    tbody.innerHTML = daftarTitik.map((t, i) => {
+      // Tambahkan marker ke peta
+      const popupHtml = `<b>${t.nama}</b> (${t.kelas})<br>${t.lat}, ${t.lon}` + 
+                        (t.foto ? `<br><img src="${t.foto}" style="width:140px;margin-top:4px;border-radius:4px;">` : '');
+      L.marker([t.lat, t.lon]).bindPopup(popupHtml).addTo(layerTitik);
+
+      const imgTag = t.foto ? `<img src="${t.foto}">` : '-';
+      return `<tr><td>${imgTag}</td><td><b>${t.nama}</b><br>${t.kelas}</td><td>${t.lat},<br>${t.lon}</td><td>${t.akurasi}</td></tr>`;
+    }).join('');
   }
 
   function unduhGeoJSON() {
@@ -100,11 +176,20 @@
       type: "FeatureCollection",
       features: daftarTitik.map(t => ({
         type: "Feature",
-        properties: { nama: t.nama, kelas: t.kelas, akurasi: t.akurasi, waktu: t.waktu },
+        properties: { nama: t.nama, kelas: t.kelas, akurasi: t.akurasi, waktu: t.waktu, foto_base64: t.foto },
         geometry: { type: "Point", coordinates: [parseFloat(t.lon), parseFloat(t.lat)] }
       }))
     };
-    simpanFile(JSON.stringify(geojson, null, 2), "data_gps.geojson", "application/json");
+    simpanFile(JSON.stringify(geojson), "survei_gps_foto.geojson", "application/json");
+  }
+
+  function unduhCSV() {
+    if (!daftarTitik.length) return alert("Belum ada data.");
+    let csv = "nama,kelas,latitude,longitude,akurasi,waktu,ada_foto\n";
+    daftarTitik.forEach(t => {
+      csv += `"${t.nama}","${t.kelas}",${t.lat},${t.lon},"${t.akurasi}","${t.waktu}","${t.foto ? 'Ya' : 'Tidak'}"\n`;
+    });
+    simpanFile(csv, "survei_gps.csv", "text/csv");
   }
 
   function simpanFile(konten, namaFile, tipe) {
@@ -116,10 +201,10 @@
   }
 
   function hapusSemua() {
-    if (confirm("Yakin hapus semua titik tersimpan di HP ini?")) {
+    if (confirm("Hapus semua titik dan foto dari HP ini?")) {
       daftarTitik = [];
-      localStorage.removeItem('gps_titik');
-      renderTabel();
+      localStorage.removeItem('gps_foto_titik');
+      renderData();
     }
   }
 </script>
