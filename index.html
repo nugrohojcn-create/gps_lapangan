@@ -31,7 +31,6 @@
     <input type="text" id="nama" placeholder="Nama / Kode Titik (misal: T01)">
     <input type="text" id="kelas" placeholder="Kelas / Keterangan (misal: Sagu, Kebun)">
 
-    <!-- Kontrol Live Kamera -->
     <button class="cam" id="btnBukaCam" onclick="bukaKamera()">📷 Buka Kamera Langsung</button>
     <video id="video" autoplay playsinline></video>
     <button class="cam" id="btnJepret" style="display:none; background:#b91c1c;" onclick="ambilFoto()">📸 Jepret Foto (Auto Watermark GPS)</button>
@@ -64,7 +63,7 @@
   let fotoBase64 = "";
   let markerSaya = null;
 
-  // Peta Google Satellite Hybrid
+  // Inisialisasi Peta Google Satellite Hybrid
   const map = L.map('map').setView([-2.5, 118.0], 5);
   L.tileLayer('https://google.com{x}&y={y}&z={z}', {
     maxZoom: 20,
@@ -73,10 +72,14 @@
 
   const layerTitik = L.layerGroup().addTo(map);
   renderData();
-  updateGPS(); // Otomatis cari GPS saat halaman dibuka
+  updateGPS();
 
   function updateGPS() {
     const status = document.getElementById('status');
+    if (!navigator.geolocation) {
+      status.innerText = "❌ Browser HP tidak mendukung GPS.";
+      return;
+    }
     status.innerText = "⏳ Mencari sinyal satelit GPS...";
     navigator.geolocation.getCurrentPosition(
       (pos) => {
@@ -92,15 +95,20 @@
         }).addTo(map);
         status.innerHTML = `📍 Lokasi siap: <b>${posisiSaatIni.lat.toFixed(6)}, ${posisiSaatIni.lon.toFixed(6)}</b> (Akurasi: ${posisiSaatIni.acc} m)`;
       },
-      (err) => status.innerText = "❌ Gagal GPS: " + err.message,
+      (err) => {
+        status.innerText = "❌ Gagal GPS: " + err.message + " (Pastikan GPS aktif & izin lokasi diizinkan)";
+      },
       { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
     );
   }
 
   async function bukaKamera() {
     const video = document.getElementById('video');
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      alert("Browser tidak mendukung kamera langsung. Pastikan halaman dibuka lewat link https:// (GitHub Pages).");
+      return;
+    }
     try {
-      // Meminta akses kamera belakang (environment)
       streamKamera = await navigator.mediaDevices.getUserMedia({
         video: { facingMode: { ideal: "environment" } },
         audio: false
@@ -111,7 +119,7 @@
       document.getElementById('btnJepret').style.display = 'block';
       document.getElementById('btnBukaCam').innerText = "🔄 Muat Ulang Kamera";
     } catch (err) {
-      alert("Gagal membuka kamera: " + err.message + "\nPastikan izin kamera diizinkan di browser.");
+      alert("Gagal membuka kamera: " + err.message + "\nPastikan izin kamera diizinkan di pengaturan browser.");
     }
   }
 
@@ -120,16 +128,14 @@
     const canvas = document.getElementById('canvas');
     const preview = document.getElementById('preview');
 
-    // Atur ukuran hasil foto (lebar 640px agar ringan)
     const width = 640;
-    const height = (video.videoHeight / video.videoWidth) * width;
+    const height = (video.videoHeight / video.videoWidth) * width || 480;
     canvas.width = width;
     canvas.height = height;
 
     const ctx = canvas.getContext('2d');
     ctx.drawImage(video, 0, 0, width, height);
 
-    // Tambahkan Watermark Koordinat & Waktu di bagian bawah foto
     const teksCoord = posisiSaatIni 
       ? `${posisiSaatIni.lat.toFixed(6)}, ${posisiSaatIni.lon.toFixed(6)} (±${posisiSaatIni.acc}m)` 
       : "Koordinat belum terkunci";
@@ -147,7 +153,6 @@
     preview.src = fotoBase64;
     preview.style.display = 'block';
 
-    // Matikan stream kamera setelah dijepret untuk hemat baterai
     if (streamKamera) {
       streamKamera.getTracks().forEach(track => track.stop());
     }
@@ -234,8 +239,3 @@
     const a = document.createElement("a");
     a.href = URL.createObjectURL(blob);
     a.download = namaFile;
-    a.click();
-  }
-
-  function hapusSemua() {
-    if (confirm("Hapus semua titik dan foto dari HP ini?")) {
